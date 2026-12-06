@@ -1,6 +1,6 @@
 # Name Checker
 
-Upload images, paste a list of names, and see which names exactly match an image file name (case-sensitive, extension ignored by default). Runs entirely in the browser; nothing is uploaded.
+Upload files (images, MP4, anything), paste a list of names, and see which names exactly match an image file name (case-sensitive, extension ignored by default). Runs entirely in the browser; nothing is uploaded.
 
 ## Develop
 ```

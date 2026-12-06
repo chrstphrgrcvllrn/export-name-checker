@@ -1,6 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { compare, parseNames } from './match'
 
+const kindOf = (f) => (f.type.startsWith('image/') ? 'image' : f.type.startsWith('video/') ? 'video' : 'other')
+const extOf = (n) => (n.includes('.') ? n.split('.').pop().slice(0, 4).toUpperCase() : 'FILE')
+
+function Preview({ f, className }) {
+  if (f.kind === 'image') return <img className={className} src={f.url} alt="" loading="lazy" />
+  if (f.kind === 'video')
+    return <video className={className} src={f.url + '#t=0.1'} muted preload="metadata" playsInline aria-hidden="true" />
+  return <div className={'ph ' + (className || '')} aria-hidden="true">{extOf(f.name)}</div>
+}
+
 const fmtSize = (b) => (b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' KB')
 
 export default function App() {
@@ -14,7 +24,7 @@ export default function App() {
   const urls = useRef(new Set())
 
   const addFiles = useCallback((list) => {
-    const imgs = [...list].filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp)$/i.test(f.name))
+    const imgs = [...list]
     setFiles((prev) => {
       const have = new Set(prev.map((f) => f.name + f.size))
       const next = imgs
@@ -22,7 +32,7 @@ export default function App() {
         .map((f) => {
           const url = URL.createObjectURL(f)
           urls.current.add(url)
-          return { name: f.name, size: f.size, url }
+          return { name: f.name, size: f.size, url, kind: kindOf(f) }
         })
       return [...prev, ...next]
     })
@@ -59,24 +69,24 @@ export default function App() {
   }
 
   const rows = [
-    ...r.missingImage.map((x) => ({ kind: 'missing', key: 'm' + x.line, title: x.name, sub: `Line ${x.line} — no image with this name`, near: x.near })),
-    ...r.extraImages.map((x) => ({ kind: 'extra', key: 'e' + x.file.name, title: x.file.name, sub: 'Image not in your list', near: x.near, file: x.file })),
+    ...r.missingImage.map((x) => ({ kind: 'missing', key: 'm' + x.line, title: x.name, sub: `Line ${x.line} — no file with this name`, near: x.near })),
+    ...r.extraImages.map((x) => ({ kind: 'extra', key: 'e' + x.file.name, title: x.file.name, sub: 'File not in your list', near: x.near, file: x.file })),
     ...r.matched.map((x) => ({ kind: 'match', key: 'k' + x.line, title: x.name, sub: x.file.name, file: x.file })),
   ]
   const shown = rows.filter((x) => tab === 'all' || x.kind === tab)
-  const label = { missing: 'No image', extra: 'Not in list', match: 'Match' }
+  const label = { missing: 'No file', extra: 'Not in list', match: 'Match' }
 
   return (
     <div className="app">
       <header>
         <h1>Name Checker</h1>
-        <p>Upload your images, paste your list of names, and see what matches exactly.</p>
+        <p>Upload your files (images, MP4, any type), paste your list of names, and see what matches exactly.</p>
       </header>
 
       <main className="grid">
         <section className="card" aria-labelledby="h-img">
           <div className="card-head">
-            <h2 id="h-img"><span className="step">1</span> Images</h2>
+            <h2 id="h-img"><span className="step">1</span> Files</h2>
             {files.length > 0 && <button className="link" onClick={clearFiles}>Clear all</button>}
           </div>
           <div
@@ -90,17 +100,17 @@ export default function App() {
             onDrop={(e) => (e.preventDefault(), setDrag(false), addFiles(e.dataTransfer.files))}
           >
             <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg>
-            <strong>Drop images here or click to browse</strong>
-            <span>JPG, JPEG, PNG, WebP · select as many as you like</span>
-            <input ref={inputRef} type="file" accept="image/*" multiple hidden onChange={(e) => (addFiles(e.target.files), (e.target.value = ''))} />
+            <strong>Drop files here or click to browse</strong>
+            <span>Images, MP4 and other videos, any file type · select as many as you like</span>
+            <input ref={inputRef} type="file" multiple hidden onChange={(e) => (addFiles(e.target.files), (e.target.value = ''))} />
           </div>
           {files.length > 0 && (
             <>
-              <p className="muted count">{files.length} image{files.length > 1 && 's'} added</p>
+              <p className="muted count">{files.length} file{files.length > 1 && 's'} added</p>
               <ul className="thumbs">
                 {files.map((f) => (
                   <li key={f.name + f.size}>
-                    <img src={f.url} alt="" loading="lazy" />
+                    <Preview f={f} />
                     <span title={f.name}>{f.name}</span>
                     <small>{fmtSize(f.size)}</small>
                     <button aria-label={`Remove ${f.name}`} onClick={() => removeFile(f)}>×</button>
@@ -137,12 +147,12 @@ export default function App() {
       <section className="results" aria-live="polite" aria-labelledby="h-res">
         <h2 id="h-res"><span className="step">3</span> Results</h2>
         {!ready ? (
-          <div className="empty">Add at least one image and one name to see results.</div>
+          <div className="empty">Add at least one file and one name to see results.</div>
         ) : (
           <>
             <div className={'banner ' + (allGood ? 'ok' : 'warn')}>
               {allGood
-                ? `✓ All ${r.matched.length} names match their images perfectly.`
+                ? `✓ All ${r.matched.length} names match their files perfectly.`
                 : `${r.missingImage.length + r.extraImages.length} issue${r.missingImage.length + r.extraImages.length > 1 ? 's' : ''} found — ${r.matched.length} of ${names.length} names matched.`}
             </div>
             {r.duplicates.length > 0 && (
@@ -151,7 +161,7 @@ export default function App() {
             <div className="tabs" role="tablist">
               {[
                 ['all', 'All', rows.length],
-                ['missing', 'No image', r.missingImage.length],
+                ['missing', 'No file', r.missingImage.length],
                 ['extra', 'Not in list', r.extraImages.length],
                 ['match', 'Matched', r.matched.length],
               ].map(([k, l, n]) => (
@@ -167,7 +177,7 @@ export default function App() {
               {shown.length === 0 && <li className="empty">Nothing here.</li>}
               {shown.map((x) => (
                 <li key={x.key} className={x.kind}>
-                  {x.file ? <img src={x.file.url} alt="" /> : <div className="ph" aria-hidden="true">?</div>}
+                  {x.file ? <Preview f={x.file} /> : <div className="ph" aria-hidden="true">?</div>}
                   <div className="txt">
                     <span className="t">{JSON.stringify(x.title).slice(1, -1) === x.title ? x.title : <>{x.title}<i className="ws"> (has stray spaces/characters)</i></>}</span>
                     <span className="s">{x.sub}</span>

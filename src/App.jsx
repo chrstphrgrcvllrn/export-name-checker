@@ -1,8 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { compare, parseNames } from './match'
+import { compare, keyOf, parseNames } from './match'
 
 const kindOf = (f) => (f.type.startsWith('image/') ? 'image' : f.type.startsWith('video/') ? 'video' : 'other')
 const extOf = (n) => (n.includes('.') ? n.split('.').pop().slice(0, 4).toUpperCase() : 'FILE')
+
+// Show text with spaces made visible; highlight characters that differ from `other`.
+function Diff({ text, other }) {
+  return [...text].map((c, i) => {
+    const bad = other != null && c !== other[i]
+    const shown = c === ' ' ? '·' : c
+    return bad || c === ' ' ? <mark key={i} className={bad ? 'bad' : 'sp'}>{shown}</mark> : c
+  })
+}
 
 function Preview({ f, className }) {
   if (f.kind === 'image') return <img className={className} src={f.url} alt="" loading="lazy" />
@@ -68,10 +77,12 @@ export default function App() {
     setToast(`Copied ${arr.length} ${label}`)
   }
 
+  const byLine = new Map()
+  r.matched.forEach((x) => byLine.set(x.line, { kind: 'match', key: 'k' + x.line, line: x.line, name: x.name, file: x.file }))
+  r.missingImage.forEach((x) => byLine.set(x.line, { kind: 'missing', key: 'm' + x.line, line: x.line, name: x.name, file: x.nearFile, near: true }))
   const rows = [
-    ...r.missingImage.map((x) => ({ kind: 'missing', key: 'm' + x.line, title: x.name, sub: `Line ${x.line} — no file with this name`, near: x.near })),
-    ...r.extraImages.map((x) => ({ kind: 'extra', key: 'e' + x.file.name, title: x.file.name, sub: 'File not in your list', near: x.near, file: x.file })),
-    ...r.matched.map((x) => ({ kind: 'match', key: 'k' + x.line, title: x.name, sub: x.file.name, file: x.file })),
+    ...names.map((_, i) => byLine.get(i + 1)),
+    ...r.extraImages.map((x) => ({ kind: 'extra', key: 'e' + x.file.name, line: null, name: null, file: x.file })),
   ]
   const shown = rows.filter((x) => tab === 'all' || x.kind === tab)
   const label = { missing: 'No file', extra: 'Not in list', match: 'Match' }
@@ -173,20 +184,42 @@ export default function App() {
               {r.missingImage.length > 0 && <button className="ghost" onClick={() => copy(r.missingImage.map((x) => x.name), 'missing names')}>Copy missing names</button>}
               {r.extraImages.length > 0 && <button className="ghost" onClick={() => copy(r.extraImages.map((x) => x.file.name), 'file names')}>Copy extra files</button>}
             </div>
-            <ul className="list">
-              {shown.length === 0 && <li className="empty">Nothing here.</li>}
-              {shown.map((x) => (
-                <li key={x.key} className={x.kind}>
-                  {x.file ? <Preview f={x.file} /> : <div className="ph" aria-hidden="true">?</div>}
-                  <div className="txt">
-                    <span className="t">{JSON.stringify(x.title).slice(1, -1) === x.title ? x.title : <>{x.title}<i className="ws"> (has stray spaces/characters)</i></>}</span>
-                    <span className="s">{x.sub}</span>
-                    {x.near && <span className="near">Close match: “{x.near}” — differs only by case or spaces</span>}
+            <div className="cmp" role="table" aria-label="Pasted names compared with file names">
+              <div className="cmp-head" role="row">
+                <span role="columnheader">#</span>
+                <span role="columnheader">Pasted name</span>
+                <span role="columnheader">Status</span>
+                <span role="columnheader">File name</span>
+              </div>
+              {shown.length === 0 && <div className="empty">Nothing here.</div>}
+              {shown.map((x) => {
+                const k = x.file ? keyOf(x.file, withExt) : null
+                const ext = x.file ? x.file.name.slice(k.length) : ''
+                return (
+                  <div key={x.key} className={'cmp-row ' + x.kind} role="row">
+                    <span className="ln">{x.line ?? ''}</span>
+                    <span className="cell txt-cell">
+                      {x.name != null ? <Diff text={x.name} other={x.near ? k : null} /> : <em className="none">— not in your list</em>}
+                    </span>
+                    <span className={'pill ' + x.kind}>{label[x.kind]}</span>
+                    <span className="cell file-cell">
+                      {x.file ? (
+                        <>
+                          <Preview f={x.file} />
+                          <span className="fname">
+                            <Diff text={k} other={x.near ? x.name : null} />
+                            <span className="ext">{ext}</span>
+                            {x.near && <small className="near">closest file (differs by case/spaces)</small>}
+                          </span>
+                        </>
+                      ) : (
+                        <em className="none">— no file with this name</em>
+                      )}
+                    </span>
                   </div>
-                  <span className={'pill ' + x.kind}>{label[x.kind]}</span>
-                </li>
-              ))}
-            </ul>
+                )
+              })}
+            </div>
           </>
         )}
       </section>

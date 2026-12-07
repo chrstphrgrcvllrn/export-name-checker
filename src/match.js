@@ -9,8 +9,10 @@ export function parseNames(text) {
 
 // Exact, case-sensitive comparison. Only the file extension is ignored
 // (unless withExt is true). Whitespace is NOT trimmed, so "a " != "a".
+export const keyOf = (f, withExt) => (withExt ? f.name : stripExt(f.name))
+
 export function compare(files, names, withExt) {
-  const key = (f) => (withExt ? f.name : stripExt(f.name))
+  const key = (f) => keyOf(f, withExt)
   const fileMap = new Map()
   files.forEach((f) => {
     const k = key(f)
@@ -31,7 +33,7 @@ export function compare(files, names, withExt) {
     if (fileMap.has(n)) matched.push({ name: n, file: fileMap.get(n)[0], line: i + 1 })
     else {
       const near = looseFiles.get(loose(n))
-      missingImage.push({ name: n, line: i + 1, near: near ? key(near) : null })
+      missingImage.push({ name: n, line: i + 1, near: near ? key(near) : null, nearFile: near || null })
     }
   })
   const extraImages = files

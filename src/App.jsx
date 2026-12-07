@@ -159,22 +159,24 @@ export default function App() {
 
         {r.extras.length > 0 && (
           <div className="extras">
-            <div className="extras-head">
-              <strong>{hasNames ? 'Files not in your list' : 'Files'} ({r.extras.length})</strong>
-              <span>
-                {hasNames && <button className="ghost" onClick={() => copy(r.extras.map((f) => f.name), 'file names')}>Copy</button>}
-                <button className="ghost" onClick={clearFiles}>Remove all files</button>
-              </span>
+            <div className="extras-inner">
+              <div className="extras-head">
+                <strong>{hasNames ? 'Files not in your list' : 'Files'} ({r.extras.length})</strong>
+                <span>
+                  {hasNames && <button className="ghost" onClick={() => copy(r.extras.map((f) => f.name), 'file names')}>Copy</button>}
+                  <button className="ghost" onClick={clearFiles}>Remove all files</button>
+                </span>
+              </div>
+              <ul>
+                {r.extras.map((f) => (
+                  <li key={f.name + f.size}>
+                    <Preview f={f} />
+                    <span title={f.name}>{f.name}</span>
+                    <button aria-label={`Remove ${f.name}`} onClick={() => removeFile(f)}>×</button>
+                  </li>
+                ))}
+              </ul>
             </div>
-            <ul>
-              {r.extras.map((f) => (
-                <li key={f.name + f.size}>
-                  <Preview f={f} />
-                  <span title={f.name}>{f.name}</span>
-                  <button aria-label={`Remove ${f.name}`} onClick={() => removeFile(f)}>×</button>
-                </li>
-              ))}
-            </ul>
           </div>
         )}
       </section>

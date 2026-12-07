@@ -1,42 +1,37 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { compare, keyOf, parseNames } from './match'
+import { checkLines, keyOf } from './match'
 
 const kindOf = (f) => (f.type.startsWith('image/') ? 'image' : f.type.startsWith('video/') ? 'video' : 'other')
 const extOf = (n) => (n.includes('.') ? n.split('.').pop().slice(0, 4).toUpperCase() : 'FILE')
 
-// Show text with spaces made visible; highlight characters that differ from `other`.
+function Preview({ f }) {
+  if (f.kind === 'image') return <img src={f.url} alt="" loading="lazy" />
+  if (f.kind === 'video') return <video src={f.url + '#t=0.1'} muted preload="metadata" playsInline aria-hidden="true" />
+  return <span className="ph" aria-hidden="true">{extOf(f.name)}</span>
+}
+
+// Highlight characters that differ from `other`; make spaces visible.
 function Diff({ text, other }) {
   return [...text].map((c, i) => {
     const bad = other != null && c !== other[i]
-    const shown = c === ' ' ? '·' : c
-    return bad || c === ' ' ? <mark key={i} className={bad ? 'bad' : 'sp'}>{shown}</mark> : c
+    if (bad) return <mark key={i}>{c === ' ' ? '·' : c}</mark>
+    return c === ' ' ? <span key={i} className="sp">·</span> : c
   })
 }
-
-function Preview({ f, className }) {
-  if (f.kind === 'image') return <img className={className} src={f.url} alt="" loading="lazy" />
-  if (f.kind === 'video')
-    return <video className={className} src={f.url + '#t=0.1'} muted preload="metadata" playsInline aria-hidden="true" />
-  return <div className={'ph ' + (className || '')} aria-hidden="true">{extOf(f.name)}</div>
-}
-
-const fmtSize = (b) => (b > 1e6 ? (b / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' KB')
 
 export default function App() {
   const [files, setFiles] = useState([])
   const [text, setText] = useState('')
   const [withExt, setWithExt] = useState(false)
   const [drag, setDrag] = useState(false)
-  const [tab, setTab] = useState('all')
   const [toast, setToast] = useState('')
   const inputRef = useRef(null)
   const urls = useRef(new Set())
 
   const addFiles = useCallback((list) => {
-    const imgs = [...list]
     setFiles((prev) => {
       const have = new Set(prev.map((f) => f.name + f.size))
-      const next = imgs
+      const next = [...list]
         .filter((f) => !have.has(f.name + f.size))
         .map((f) => {
           const url = URL.createObjectURL(f)
@@ -46,7 +41,6 @@ export default function App() {
       return [...prev, ...next]
     })
   }, [])
-
   const removeFile = (f) => {
     URL.revokeObjectURL(f.url)
     urls.current.delete(f.url)
@@ -67,160 +61,121 @@ export default function App() {
     return () => clearTimeout(t)
   }, [toast])
 
-  const names = useMemo(() => parseNames(text), [text])
-  const r = useMemo(() => compare(files, names, withExt), [files, names, withExt])
-  const ready = files.length > 0 && names.length > 0
-  const allGood = ready && !r.missingImage.length && !r.extraImages.length
+  const r = useMemo(() => checkLines(files, text, withExt), [files, text, withExt])
+  const hasNames = r.total > 0
+  const allGood = hasNames && files.length > 0 && !r.missing.length && !r.extras.length
+  const lineCount = Math.max(text.split('\n').length, 8)
 
   const copy = async (arr, label) => {
     await navigator.clipboard.writeText(arr.join('\n'))
     setToast(`Copied ${arr.length} ${label}`)
   }
 
-  const byLine = new Map()
-  r.matched.forEach((x) => byLine.set(x.line, { kind: 'match', key: 'k' + x.line, line: x.line, name: x.name, file: x.file }))
-  r.missingImage.forEach((x) => byLine.set(x.line, { kind: 'missing', key: 'm' + x.line, line: x.line, name: x.name, file: x.nearFile, near: true }))
-  const rows = [
-    ...names.map((_, i) => byLine.get(i + 1)),
-    ...r.extraImages.map((x) => ({ kind: 'extra', key: 'e' + x.file.name, line: null, name: null, file: x.file })),
-  ]
-  const shown = rows.filter((x) => tab === 'all' || x.kind === tab)
-  const label = { missing: 'No file', extra: 'Not in list', match: 'Match' }
-
   return (
     <div className="app">
       <header>
         <h1>Name Checker</h1>
-        <p>Upload your files (images, MP4, any type), paste your list of names, and see what matches exactly.</p>
+        <p>Add your files, paste your names. Each name is checked against the file names, exactly.</p>
       </header>
 
-      <main className="grid">
-        <section className="card" aria-labelledby="h-img">
-          <div className="card-head">
-            <h2 id="h-img"><span className="step">1</span> Files</h2>
-            {files.length > 0 && <button className="link" onClick={clearFiles}>Clear all</button>}
-          </div>
-          <div
-            className={'drop' + (drag ? ' on' : '')}
-            role="button"
-            tabIndex={0}
-            onClick={() => inputRef.current.click()}
-            onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), inputRef.current.click())}
-            onDragOver={(e) => (e.preventDefault(), setDrag(true))}
-            onDragLeave={() => setDrag(false)}
-            onDrop={(e) => (e.preventDefault(), setDrag(false), addFiles(e.dataTransfer.files))}
-          >
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 16V4m0 0L7 9m5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" /></svg>
-            <strong>Drop files here or click to browse</strong>
-            <span>Images, MP4 and other videos, any file type · select as many as you like</span>
-            <input ref={inputRef} type="file" multiple hidden onChange={(e) => (addFiles(e.target.files), (e.target.value = ''))} />
-          </div>
-          {files.length > 0 && (
-            <>
-              <p className="muted count">{files.length} file{files.length > 1 && 's'} added</p>
-              <ul className="thumbs">
-                {files.map((f) => (
-                  <li key={f.name + f.size}>
-                    <Preview f={f} />
-                    <span title={f.name}>{f.name}</span>
-                    <small>{fmtSize(f.size)}</small>
-                    <button aria-label={`Remove ${f.name}`} onClick={() => removeFile(f)}>×</button>
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-        </section>
+      <div
+        className={'drop' + (drag ? ' on' : '')}
+        role="button"
+        tabIndex={0}
+        onClick={() => inputRef.current.click()}
+        onKeyDown={(e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), inputRef.current.click())}
+        onDragOver={(e) => (e.preventDefault(), setDrag(true))}
+        onDragLeave={() => setDrag(false)}
+        onDrop={(e) => (e.preventDefault(), setDrag(false), addFiles(e.dataTransfer.files))}
+      >
+        <strong>{files.length ? `${files.length} file${files.length > 1 ? 's' : ''} added — drop or click to add more` : 'Drop files here or click to browse'}</strong>
+        <span>Images, MP4, any file type</span>
+        <input ref={inputRef} type="file" multiple hidden onChange={(e) => (addFiles(e.target.files), (e.target.value = ''))} />
+      </div>
 
-        <section className="card" aria-labelledby="h-names">
-          <div className="card-head">
-            <h2 id="h-names"><span className="step">2</span> Names</h2>
-            {text && <button className="link" onClick={() => setText('')}>Clear</button>}
-          </div>
+      <section className="panel" aria-live="polite">
+        <div className={'status ' + (allGood ? 'ok' : hasNames && files.length ? 'warn' : '')}>
+          <span>
+            {!hasNames || !files.length
+              ? 'Paste names on the left to see matches here.'
+              : allGood
+                ? `✓ All ${r.matched} names match.`
+                : `${r.matched} of ${r.total} names matched`}
+          </span>
+          <span className="tools">
+            <label className="switch">
+              <input type="checkbox" checked={withExt} onChange={(e) => setWithExt(e.target.checked)} />
+              Names include extension
+            </label>
+            {r.missing.length > 0 && <button className="ghost" onClick={() => copy(r.missing.map((x) => x.name), 'missing names')}>Copy missing</button>}
+            {text && <button className="ghost" onClick={() => setText('')}>Clear names</button>}
+          </span>
+        </div>
+        {r.duplicates.length > 0 && <div className="dup">Duplicate names: {r.duplicates.join(', ')}</div>}
+
+        <div className="cols">
+          <span>Your names</span>
+          <span>File name</span>
+        </div>
+        <div className="body">
           <textarea
             value={text}
             onChange={(e) => setText(e.target.value)}
-            placeholder={'Paste one name per line, e.g.\nsummer-hero-01\nsummer-hero-02\nproduct_shot_front'}
+            wrap="off"
             spellCheck={false}
+            style={{ height: `calc(${lineCount} * var(--lh) + 2 * var(--pad))` }}
+            placeholder={'Paste one name per line\nsummer-hero-01\nsummer-hero-02'}
             aria-label="List of names, one per line"
           />
-          <div className="row">
-            <span className="muted">{names.length} name{names.length !== 1 && 's'}</span>
-            <label className="switch">
-              <input type="checkbox" checked={withExt} onChange={(e) => setWithExt(e.target.checked)} />
-              <span>Names include file extension</span>
-            </label>
-          </div>
-          <p className="hint">Matching is exact: case-sensitive, spaces count. Extensions are ignored unless the option above is on.</p>
-        </section>
-      </main>
+          <ol className="out">
+            {r.rows.map((x, i) => (
+              <li key={i} className={x.status}>
+                {x.status === 'match' && (
+                  <>
+                    <b className="ic">✓</b>
+                    <Preview f={x.file} />
+                    <span className="fn">{x.file.name}</span>
+                  </>
+                )}
+                {x.status === 'missing' && (
+                  <>
+                    <b className="ic">✕</b>
+                    {x.near ? (
+                      <span className="fn">
+                        <span className="muted">Close: </span>
+                        <Diff text={keyOf(x.near, withExt)} other={x.name} />
+                        <span className="muted">{x.near.name.slice(keyOf(x.near, withExt).length)}</span>
+                      </span>
+                    ) : (
+                      <span className="fn muted">No file with this name</span>
+                    )}
+                  </>
+                )}
+              </li>
+            ))}
+            {Array.from({ length: Math.max(0, lineCount - r.rows.length) }, (_, i) => <li key={'p' + i} />)}
+          </ol>
+        </div>
 
-      <section className="results" aria-live="polite" aria-labelledby="h-res">
-        <h2 id="h-res"><span className="step">3</span> Results</h2>
-        {!ready ? (
-          <div className="empty">Add at least one file and one name to see results.</div>
-        ) : (
-          <>
-            <div className={'banner ' + (allGood ? 'ok' : 'warn')}>
-              {allGood
-                ? `✓ All ${r.matched.length} names match their files perfectly.`
-                : `${r.missingImage.length + r.extraImages.length} issue${r.missingImage.length + r.extraImages.length > 1 ? 's' : ''} found — ${r.matched.length} of ${names.length} names matched.`}
+        {r.extras.length > 0 && (
+          <div className="extras">
+            <div className="extras-head">
+              <strong>{hasNames ? 'Files not in your list' : 'Files'} ({r.extras.length})</strong>
+              <span>
+                {hasNames && <button className="ghost" onClick={() => copy(r.extras.map((f) => f.name), 'file names')}>Copy</button>}
+                <button className="ghost" onClick={clearFiles}>Remove all files</button>
+              </span>
             </div>
-            {r.duplicates.length > 0 && (
-              <div className="banner info">Duplicate names in list: {r.duplicates.map((d) => `${d.name} ×${d.count}`).join(', ')}</div>
-            )}
-            <div className="tabs" role="tablist">
-              {[
-                ['all', 'All', rows.length],
-                ['missing', 'No file', r.missingImage.length],
-                ['extra', 'Not in list', r.extraImages.length],
-                ['match', 'Matched', r.matched.length],
-              ].map(([k, l, n]) => (
-                <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on ' + k : k} onClick={() => setTab(k)}>
-                  {l} <b>{n}</b>
-                </button>
+            <ul>
+              {r.extras.map((f) => (
+                <li key={f.name + f.size}>
+                  <Preview f={f} />
+                  <span title={f.name}>{f.name}</span>
+                  <button aria-label={`Remove ${f.name}`} onClick={() => removeFile(f)}>×</button>
+                </li>
               ))}
-              <span className="spacer" />
-              {r.missingImage.length > 0 && <button className="ghost" onClick={() => copy(r.missingImage.map((x) => x.name), 'missing names')}>Copy missing names</button>}
-              {r.extraImages.length > 0 && <button className="ghost" onClick={() => copy(r.extraImages.map((x) => x.file.name), 'file names')}>Copy extra files</button>}
-            </div>
-            <div className="cmp" role="table" aria-label="Pasted names compared with file names">
-              <div className="cmp-head" role="row">
-                <span role="columnheader">#</span>
-                <span role="columnheader">Pasted name</span>
-                <span role="columnheader">Status</span>
-                <span role="columnheader">File name</span>
-              </div>
-              {shown.length === 0 && <div className="empty">Nothing here.</div>}
-              {shown.map((x) => {
-                const k = x.file ? keyOf(x.file, withExt) : null
-                const ext = x.file ? x.file.name.slice(k.length) : ''
-                return (
-                  <div key={x.key} className={'cmp-row ' + x.kind} role="row">
-                    <span className="ln">{x.line ?? ''}</span>
-                    <span className="cell txt-cell">
-                      {x.name != null ? <Diff text={x.name} other={x.near ? k : null} /> : <em className="none">— not in your list</em>}
-                    </span>
-                    <span className={'pill ' + x.kind}>{label[x.kind]}</span>
-                    <span className="cell file-cell">
-                      {x.file ? (
-                        <>
-                          <Preview f={x.file} />
-                          <span className="fname">
-                            <Diff text={k} other={x.near ? x.name : null} />
-                            <span className="ext">{ext}</span>
-                            {x.near && <small className="near">closest file (differs by case/spaces)</small>}
-                          </span>
-                        </>
-                      ) : (
-                        <em className="none">— no file with this name</em>
-                      )}
-                    </span>
-                  </div>
-                )
-              })}
-            </div>
-          </>
+            </ul>
+          </div>
         )}
       </section>
       {toast && <div className="toast" role="status">{toast}</div>}

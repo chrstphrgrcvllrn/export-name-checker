@@ -10,13 +10,13 @@ function Preview({ f }) {
   return <span className="ph" aria-hidden="true">{extOf(f.name)}</span>
 }
 
-// Highlight characters that differ from `other`; make spaces visible.
-function Diff({ text, other }) {
-  return [...text].map((c, i) => {
-    const bad = other != null && c !== other[i]
-    if (bad) return <mark key={i}>{c === ' ' ? '·' : c}</mark>
-    return c === ' ' ? <span key={i} className="sp">·</span> : c
-  })
+// Show where your name differs from the closest file name.
+function DiffView({ segs }) {
+  const vis = (t) => t.replace(/ /g, '·')
+  return segs.map((g, i) =>
+    g.t === 'same' ? <span key={i}>{g.s}</span>
+    : g.t === 'del' ? <del key={i} title="In your name, missing from the file">{vis(g.s)}</del>
+    : <ins key={i} title="In the file, missing from your name">{vis(g.s)}</ins>)
 }
 
 export default function App() {
@@ -115,7 +115,12 @@ export default function App() {
 
         <div className="cols">
           <span>Your names</span>
-          <span>File name</span>
+          <span>
+            File name
+            {r.missing.some((x) => x.near) && (
+              <small className="legend"><del>in your name only</del> <ins>in file only</ins></small>
+            )}
+          </span>
         </div>
         <div className="body">
           <textarea
@@ -143,7 +148,7 @@ export default function App() {
                     {x.near ? (
                       <span className="fn">
                         <span className="muted">Close: </span>
-                        <Diff text={keyOf(x.near, withExt)} other={x.name} />
+                        <DiffView segs={x.diff} />
                         <span className="muted">{x.near.name.slice(keyOf(x.near, withExt).length)}</span>
                       </span>
                     ) : (

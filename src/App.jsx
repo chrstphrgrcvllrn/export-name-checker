@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { checkLines, hiddenCode, HIDDEN_SPLIT, keyOf } from './match'
-import { isZip, readZip } from './zip'
 
-const kindOf = (f) => (!f.blob && f.zipped ? 'other' : f.type.startsWith('image/') ? 'image' : f.type.startsWith('video/') ? 'video' : 'other')
+const kindOf = (f) => (f.type.startsWith('image/') ? 'image' : f.type.startsWith('video/') ? 'video' : 'other')
 const extOf = (n) => (n.includes('.') ? n.split('.').pop().slice(0, 4).toUpperCase() : 'FILE')
 
 function Preview({ f }) {
@@ -36,44 +35,27 @@ export default function App() {
   const backRef = useRef(null)
   const urls = useRef(new Set())
 
-  const seen = useRef(new Set())
-
-  const addFiles = useCallback(async (list) => {
-    const items = []
-    let zips = 0
-    for (const f of list) {
-      if (isZip(f)) {
-        try {
-          const inner = await readZip(f)
-          zips++
-          inner.forEach((x) => items.push({ ...x, zipped: true }))
-        } catch {
-          setToast(`Couldn't read ${f.name}`)
-        }
-      } else items.push({ name: f.name, size: f.size, type: f.type, blob: f })
-    }
-    const next = []
-    for (const x of items) {
-      const id = x.name + x.size
-      if (seen.current.has(id)) continue
-      seen.current.add(id)
-      const url = x.blob ? URL.createObjectURL(x.blob) : null
-      if (url) urls.current.add(url)
-      next.push({ name: x.name, size: x.size, url, kind: kindOf(x), from: x.from, id })
-    }
-    setFiles((prev) => [...prev, ...next])
-    if (zips) setToast(`Opened ${zips} zip${zips > 1 ? 's' : ''}: ${items.filter((x) => x.zipped).length} files found inside`)
+  const addFiles = useCallback((list) => {
+    setFiles((prev) => {
+      const have = new Set(prev.map((f) => f.name + f.size))
+      const next = [...list]
+        .filter((f) => !have.has(f.name + f.size))
+        .map((f) => {
+          const url = URL.createObjectURL(f)
+          urls.current.add(url)
+          return { name: f.name, size: f.size, url, kind: kindOf(f) }
+        })
+      return [...prev, ...next]
+    })
   }, [])
   const removeFile = (f) => {
-    if (f.url) URL.revokeObjectURL(f.url)
+    URL.revokeObjectURL(f.url)
     urls.current.delete(f.url)
-    seen.current.delete(f.id)
     setFiles((p) => p.filter((x) => x !== f))
   }
   const clearFiles = () => {
     urls.current.forEach((u) => URL.revokeObjectURL(u))
     urls.current.clear()
-    seen.current.clear()
     setFiles([])
   }
   useEffect(() => {
@@ -114,7 +96,7 @@ export default function App() {
         onDrop={(e) => (e.preventDefault(), setDrag(false), addFiles(e.dataTransfer.files))}
       >
         <strong>{files.length ? `${files.length} file${files.length > 1 ? 's' : ''} added — drop or click to add more` : 'Drop files here or click to browse'}</strong>
-        <span>Images, MP4, ZIP (opened automatically), any file type</span>
+        <span>Images, MP4, any file type</span>
         <input ref={inputRef} type="file" multiple hidden onChange={(e) => (addFiles(e.target.files), (e.target.value = ''))} />
       </div>
 
@@ -216,7 +198,7 @@ export default function App() {
                 {r.extras.map((f) => (
                   <li key={f.name + f.size}>
                     <Preview f={f} />
-                    <span title={f.from ? f.name + ' (in ' + f.from + ')' : f.name}><Vis text={f.name} /></span>
+                    <span title={f.name}><Vis text={f.name} /></span>
                     <button aria-label={`Remove ${f.name}`} onClick={() => removeFile(f)}>×</button>
                   </li>
                 ))}

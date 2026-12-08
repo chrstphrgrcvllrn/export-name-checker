@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { checkLines, keyOf } from './match'
+import { checkLines, hiddenCode, HIDDEN_SPLIT, keyOf } from './match'
 
 const kindOf = (f) => (f.type.startsWith('image/') ? 'image' : f.type.startsWith('video/') ? 'video' : 'other')
 const extOf = (n) => (n.includes('.') ? n.split('.').pop().slice(0, 4).toUpperCase() : 'FILE')
@@ -10,11 +10,17 @@ function Preview({ f }) {
   return <span className="ph" aria-hidden="true">{extOf(f.name)}</span>
 }
 
+// Text with spaces shown as · and invisible characters shown as orange U+XXXX tags.
+function Vis({ text }) {
+  return text.split(HIDDEN_SPLIT).map((p, i) =>
+    i % 2 ? <span key={i} className="zw" title={'Invisible character ' + hiddenCode(p)}>{hiddenCode(p)}</span> : p)
+}
+
 // Show where your name differs from the closest file name.
 function DiffView({ segs }) {
-  const vis = (t) => t.replace(/ /g, '·')
+  const vis = (t) => <Vis text={t.replace(/ /g, '·')} />
   return segs.map((g, i) =>
-    g.t === 'same' ? <span key={i}>{g.s}</span>
+    g.t === 'same' ? <span key={i}><Vis text={g.s} /></span>
     : g.t === 'del' ? <del key={i} title="In your name, missing from the file">{vis(g.s)}</del>
     : <ins key={i} title="In the file, missing from your name">{vis(g.s)}</ins>)
 }
@@ -26,6 +32,7 @@ export default function App() {
   const [drag, setDrag] = useState(false)
   const [toast, setToast] = useState('')
   const inputRef = useRef(null)
+  const backRef = useRef(null)
   const urls = useRef(new Set())
 
   const addFiles = useCallback((list) => {
@@ -111,6 +118,15 @@ export default function App() {
             {text && <button className="ghost" onClick={() => setText('')}>Clear names</button>}
           </span>
         </div>
+        {(r.hiddenNames > 0 || r.hiddenFiles.length > 0) && (
+          <div className="hid">
+            ⚠ Invisible characters found
+            {r.hiddenNames > 0 && ` in ${r.hiddenNames} pasted name${r.hiddenNames > 1 ? 's' : ''} (orange bar in the list)`}
+            {r.hiddenNames > 0 && r.hiddenFiles.length > 0 && ' and'}
+            {r.hiddenFiles.length > 0 && ` in ${r.hiddenFiles.length} file name${r.hiddenFiles.length > 1 ? 's' : ''}`}
+            . They look identical but won't match.
+          </div>
+        )}
         {r.duplicates.length > 0 && <div className="dup">Duplicate names: {r.duplicates.join(', ')}</div>}
 
         <div className="cols">
@@ -123,15 +139,21 @@ export default function App() {
           </span>
         </div>
         <div className="body">
-          <textarea
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            wrap="off"
-            spellCheck={false}
-            style={{ height: `calc(${lineCount} * var(--lh) + 2 * var(--pad))` }}
-            placeholder={'Paste one name per line\nsummer-hero-01\nsummer-hero-02'}
-            aria-label="List of names, one per line"
-          />
+          <div className="ta-wrap" style={{ height: `calc(${lineCount} * var(--lh) + 2 * var(--pad))` }}>
+            <div className="ta-back" ref={backRef} aria-hidden="true">
+              {text.split(HIDDEN_SPLIT).map((p, i) => (i % 2 ? <span key={i} className="zwm">{p}</span> : p))}
+              {'\n'}
+            </div>
+            <textarea
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onScroll={(e) => (backRef.current.scrollLeft = e.target.scrollLeft)}
+              wrap="off"
+              spellCheck={false}
+              placeholder={'Paste one name per line\nsummer-hero-01\nsummer-hero-02'}
+              aria-label="List of names, one per line"
+            />
+          </div>
           <ol className="out">
             {r.rows.map((x, i) => (
               <li key={i} className={x.status}>
@@ -139,7 +161,7 @@ export default function App() {
                   <>
                     <b className="ic">✓</b>
                     <Preview f={x.file} />
-                    <span className="fn">{x.file.name}</span>
+                    <span className="fn"><Vis text={x.file.name} /></span>
                   </>
                 )}
                 {x.status === 'missing' && (
@@ -152,7 +174,7 @@ export default function App() {
                         <span className="muted">{x.near.name.slice(keyOf(x.near, withExt).length)}</span>
                       </span>
                     ) : (
-                      <span className="fn muted">No file with this name</span>
+                      <span className="fn muted">No file with this name{x.hidden && <span className="zw">hidden character in your name</span>}</span>
                     )}
                   </>
                 )}
@@ -176,7 +198,7 @@ export default function App() {
                 {r.extras.map((f) => (
                   <li key={f.name + f.size}>
                     <Preview f={f} />
-                    <span title={f.name}>{f.name}</span>
+                    <span title={f.name}><Vis text={f.name} /></span>
                     <button aria-label={`Remove ${f.name}`} onClick={() => removeFile(f)}>×</button>
                   </li>
                 ))}

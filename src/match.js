@@ -1,3 +1,10 @@
+// Invisible / zero-width characters that make two names look identical but not match.
+export const HIDDEN_RE = /[\u00AD\u061C\u180E\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u206F\uFEFF]/
+export const HIDDEN_SPLIT = new RegExp('(' + HIDDEN_RE.source + ')', 'g')
+export const hasHidden = (s) => HIDDEN_RE.test(s)
+export const hiddenCode = (c) => 'U+' + c.codePointAt(0).toString(16).toUpperCase().padStart(4, '0')
+const stripHidden = (s) => s.replace(new RegExp(HIDDEN_RE.source, 'g'), '')
+
 export const stripExt = (n) => n.replace(/\.[^./\\]+$/, '')
 export const keyOf = (f, withExt) => (withExt ? f.name : stripExt(f.name))
 
@@ -53,10 +60,10 @@ function closest(name, cands, withExt) {
 // Exact, case-sensitive comparison, line by line. Only the file extension is
 // ignored (unless withExt). Whitespace is NOT trimmed, so "a " != "a".
 export function checkLines(files, text, withExt) {
-  const lines = text.split(/\r?\n/).map((l) => l.replace(/^﻿/, ''))
+  const lines = text.split(/\r?\n/)
   const exact = new Map()
   const loose = new Map()
-  const lo = (s) => s.trim().toLowerCase()
+  const lo = (s) => stripHidden(s).trim().toLowerCase()
   files.forEach((f) => {
     const k = keyOf(f, withExt)
     if (!exact.has(k)) exact.set(k, f)
@@ -70,9 +77,9 @@ export function checkLines(files, text, withExt) {
     const file = exact.get(line)
     if (file) {
       used.add(keyOf(file, withExt))
-      return { status: 'match', name: line, file }
+      return { status: 'match', name: line, file, hidden: hasHidden(line) }
     }
-    return { status: 'missing', name: line }
+    return { status: 'missing', name: line, hidden: hasHidden(line) }
   })
   const extras = files.filter((f) => !used.has(keyOf(f, withExt)))
   const cache = new Map()
@@ -89,6 +96,8 @@ export function checkLines(files, text, withExt) {
     missing,
     total: rows.filter((r) => r.status !== 'blank').length,
     matched: rows.filter((r) => r.status === 'match').length,
+    hiddenNames: rows.filter((r) => r.hidden).length,
+    hiddenFiles: files.filter((f) => hasHidden(f.name)),
     duplicates: [...counts].filter(([, c]) => c > 1).map(([n, c]) => `${n} ×${c}`),
   }
 }
